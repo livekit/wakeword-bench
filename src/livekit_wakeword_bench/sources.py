@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import json
 import logging
-import zlib
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -194,10 +193,7 @@ def _esc50_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]] | None:
     return f"esc50/{clip}", f"{_ESC50_GROUPS[label // 10]}/{sound}", {}
 
 
-def _musan_music_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]] | None:
-    # A fixed ~30% of the tracks (about as many as GTZAN's validation split had), by name
-    if zlib.crc32(row["name"].encode()) % 10 >= 3:
-        return None
+def _musan_music_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
     genre = (row.get("genre") or "unknown").split(",")[0]
     return f"musan_music/{row['name']}", f"music/{genre}", {}
 
@@ -363,8 +359,9 @@ register(
         "musan_music",
         "noise",
         "test",
-        _parquet_rows("binhpham/musan-music", ["data/*.parquet"], "audio", _musan_music_row),
-        "MUSAN music, a fixed 30% of tracks (CC BY / BY-SA / public domain, no NoDerivatives)",
+        # test split: a fixed 181 tracks (~30%), about as many files as GTZAN's validation split
+        _parquet_rows("binhpham/musan-music", ["data/test-*.parquet"], "audio", _musan_music_row),
+        "MUSAN music, 181 tracks (CC BY / BY-SA / public domain, no NoDerivatives)",
     )
 )
 register(
