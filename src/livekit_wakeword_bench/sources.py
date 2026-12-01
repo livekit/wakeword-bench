@@ -193,8 +193,9 @@ def _esc50_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]] | None:
     return f"esc50/{clip}", f"{_ESC50_GROUPS[label // 10]}/{sound}", {}
 
 
-def _gtzan_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
-    return f"gtzan/{row['audio']['path']}", f"music/{row.get('genre', 'unknown')}", {}
+def _musan_music_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
+    genre = (row.get("genre") or "unknown").split(",")[0]
+    return f"musan_music/{row['name']}", f"music/{genre}", {}
 
 
 def _dns_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]] | None:
@@ -345,7 +346,7 @@ register(
         "noise",
         "test",
         _parquet_rows(
-            "confit/esc50-parquet",
+            "binhpham/esc50",
             ["fold1/test-*.parquet", "fold2/test-*.parquet"],
             "audio",
             _esc50_row,
@@ -355,11 +356,12 @@ register(
 )
 register(
     SourceSpec(
-        "gtzan",
+        "musan_music",
         "noise",
         "test",
-        _parquet_rows("confit/gtzan-parquet", ["data/validation-*.parquet"], "audio", _gtzan_row),
-        "GTZAN music, 10 genres (research use)",
+        # test split: a fixed 181 tracks (~30%), about as many files as GTZAN's validation split
+        _parquet_rows("binhpham/musan-music", ["data/test-*.parquet"], "audio", _musan_music_row),
+        "MUSAN music, 181 tracks (CC BY / BY-SA / public domain, no NoDerivatives)",
     )
 )
 register(
