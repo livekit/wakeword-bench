@@ -99,11 +99,11 @@ Training and validation use separate source pools from testing.
 
 | | noise | rooms | recorded speech |
 |---|---|---|---|
-| train | MUSAN, DNS-Noise | MIT | LibriSpeech |
-| test | DEMAND, WHAM!, ESC-50, GTZAN | OpenSLR 28, Treble10 | AMI, Earnings-22, People's Speech |
+| train | MUSAN noise, DNS-Noise | MIT | LibriSpeech |
+| test | DEMAND, WHAM!, ESC-50, MUSAN music | OpenSLR 28, Treble10 | AMI, Earnings-22, People's Speech |
 | media set | AudioSet (TV, YouTube), FMA music | | VoxPopuli speeches |
 
-WHAM!, ESC-50, Treble10 and GTZAN have non-commercial or research-only restrictions. Check source licenses for your intended use. To exclude those four sources:
+WHAM!, ESC-50 and Treble10 have non-commercial restrictions. Check source licenses for your intended use. To exclude those three sources:
 
 ```yaml
 sources:
@@ -112,6 +112,7 @@ sources:
   - mit_rir
   - librispeech
   - demand
+  - musan_music
   - slr28_rir
   - ami
   - earnings22

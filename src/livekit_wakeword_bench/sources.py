@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import zlib
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -193,8 +194,12 @@ def _esc50_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]] | None:
     return f"esc50/{clip}", f"{_ESC50_GROUPS[label // 10]}/{sound}", {}
 
 
-def _gtzan_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
-    return f"gtzan/{row['audio']['path']}", f"music/{row.get('genre', 'unknown')}", {}
+def _musan_music_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]] | None:
+    # A fixed ~30% of the tracks (about as many as GTZAN's validation split had), by name
+    if zlib.crc32(row["name"].encode()) % 10 >= 3:
+        return None
+    genre = (row.get("genre") or "unknown").split(",")[0]
+    return f"musan_music/{row['name']}", f"music/{genre}", {}
 
 
 def _dns_row(row: dict[str, Any]) -> tuple[str, str, dict[str, Any]] | None:
@@ -345,7 +350,7 @@ register(
         "noise",
         "test",
         _parquet_rows(
-            "confit/esc50-parquet",
+            "binhpham/esc50",
             ["fold1/test-*.parquet", "fold2/test-*.parquet"],
             "audio",
             _esc50_row,
@@ -355,11 +360,11 @@ register(
 )
 register(
     SourceSpec(
-        "gtzan",
+        "musan_music",
         "noise",
         "test",
-        _parquet_rows("confit/gtzan-parquet", ["data/validation-*.parquet"], "audio", _gtzan_row),
-        "GTZAN music, 10 genres (research use)",
+        _parquet_rows("binhpham/musan-music", ["data/*.parquet"], "audio", _musan_music_row),
+        "MUSAN music, a fixed 30% of tracks (CC BY / BY-SA / public domain, no NoDerivatives)",
     )
 )
 register(
