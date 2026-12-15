@@ -42,7 +42,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/livekit/wakeword-bench"
 Repository = "https://github.com/livekit/wakeword-bench"
-Dataset = "https://huggingface.co/datasets/binhpham/wakeword-bench-hey-livekit"
+Dataset = "https://huggingface.co/datasets/livekit/wakeword-bench-hey-livekit"
 
 [project.scripts]
 lkwb = "livekit_wakeword_bench.cli:app"

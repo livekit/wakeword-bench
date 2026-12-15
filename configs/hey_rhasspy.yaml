@@ -1,6 +1,6 @@
 # Full benchmark + training set for "hey rhasspy".
 #   lkwb generate -c configs/hey_rhasspy.yaml -o out/hey_rhasspy
-#   lkwb push out/hey_rhasspy binhpham/wakeword-bench-hey-rhasspy
+#   lkwb push out/hey_rhasspy livekit/wakeword-bench-hey-rhasspy
 name: hey_rhasspy
 wake_word: hey rhasspy
 pronunciations:

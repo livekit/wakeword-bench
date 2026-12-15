@@ -4,7 +4,7 @@ Generate a benchmark or training dataset for your wake word, with labeled speech
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Dataset](https://img.shields.io/badge/%F0%9F%A4%97-dataset-yellow)](https://huggingface.co/datasets/binhpham/wakeword-bench-hey-livekit)
+[![Dataset](https://img.shields.io/badge/%F0%9F%A4%97-dataset-yellow)](https://huggingface.co/datasets/livekit/wakeword-bench-hey-livekit)
 
 ## Quick start
 
@@ -100,7 +100,7 @@ lkwb bench path/to/your_model.onnx --data out/hey_jarvis --limit 1000
 
 Open `results/report.html` for charts and playable failures. Remove `--limit` for a full run before reporting results. Compare models using the same dataset, split, filters and limit.
 
-Other models use the [custom detector interface](docs/benchmark.md#your-own-model). Existing datasets need no LiveKit credentials. Omitting `--data` uses the public [Hey LiveKit dataset](https://huggingface.co/datasets/binhpham/wakeword-bench-hey-livekit), which is an example benchmark for that phrase.
+Other models use the [custom detector interface](docs/benchmark.md#your-own-model). Existing datasets need no LiveKit credentials. Omitting `--data` uses the public [Hey LiveKit dataset](https://huggingface.co/datasets/livekit/wakeword-bench-hey-livekit), which is an example benchmark for that phrase.
 
 ## Documentation
 

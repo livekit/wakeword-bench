@@ -1,6 +1,6 @@
 # Full benchmark + training set for "hey jarvis".
 #   lkwb generate -c configs/hey_jarvis.yaml -o out/hey_jarvis
-#   lkwb push out/hey_jarvis binhpham/wakeword-bench-hey-jarvis
+#   lkwb push out/hey_jarvis livekit/wakeword-bench-hey-jarvis
 name: hey_jarvis
 wake_word: hey jarvis
 pronunciations: {}

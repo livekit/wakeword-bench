@@ -346,7 +346,7 @@ register(
         "noise",
         "test",
         _parquet_rows(
-            "binhpham/esc50",
+            "livekit/esc50",
             ["fold1/test-*.parquet", "fold2/test-*.parquet"],
             "audio",
             _esc50_row,
@@ -360,7 +360,7 @@ register(
         "noise",
         "test",
         # test split: a fixed 181 tracks (~30%), about as many files as GTZAN's validation split
-        _parquet_rows("binhpham/musan-music", ["data/test-*.parquet"], "audio", _musan_music_row),
+        _parquet_rows("livekit/musan-music", ["data/test-*.parquet"], "audio", _musan_music_row),
         "MUSAN music, 181 tracks (CC BY / BY-SA / public domain, no NoDerivatives)",
     )
 )

@@ -1,7 +1,7 @@
 """Build the README figures from a saved benchmark run (dev tool), in LiveKit light and dark.
 
     uv run --group dev scripts/readme_figures.py results/hey_livekit \
-        --dataset binhpham/wakeword-bench-hey-livekit --model path/to/hey_livekit.onnx
+        --dataset livekit/wakeword-bench-hey-livekit --model path/to/hey_livekit.onnx
 
 Writes <name>_light.svg and <name>_dark.svg for teaser, failures and near_misses.
 Teaser: one test clip the model detects, replayed with a second real voice at --sir dB.

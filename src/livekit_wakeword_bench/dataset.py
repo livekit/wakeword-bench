@@ -13,7 +13,7 @@ import soundfile as sf
 
 FORMAT_VERSION = "1"
 
-DEFAULT_DATASET = "binhpham/wakeword-bench-hey-livekit"
+DEFAULT_DATASET = "livekit/wakeword-bench-hey-livekit"
 
 CATEGORIES = ("positive", "adversarial", "speech", "real_speech", "noise", "media")
 

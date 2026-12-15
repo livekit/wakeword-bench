@@ -1,6 +1,6 @@
 # Full benchmark + training set for "hey mycroft".
 #   lkwb generate -c configs/hey_mycroft.yaml -o out/hey_mycroft
-#   lkwb push out/hey_mycroft binhpham/wakeword-bench-hey-mycroft
+#   lkwb push out/hey_mycroft livekit/wakeword-bench-hey-mycroft
 name: hey_mycroft
 wake_word: hey mycroft
 pronunciations:
