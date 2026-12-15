@@ -480,3 +480,21 @@ def test_voices_follow_the_language():
     assert {v.model for v in g.train_voices + g.test_voices} == {"cartesia/sonic-3"}
     with pytest.raises(ValueError, match="no bundled TTS voice speaks"):
         generator("tlh")
+
+
+def test_same_speaker_models_share_the_held_out_split():
+    """inworld-tts-2-flash speaks with inworld-tts-2's speakers: a test speaker stays a test
+    speaker in both, alone or together, and the bundled models keep their split."""
+    from livekit_wakeword_bench.voices import load_voices, split_voices
+
+    flash, base = "inworld/inworld-tts-2-flash", "inworld/inworld-tts-2"
+    assert flash not in {v.model for v in load_voices()}  # only when asked for
+
+    def held_out(models: list[str] | None, model: str) -> list[str]:
+        _, test = split_voices(load_voices(models=models), 0.3, 1234)
+        return sorted(v.name for v in test if v.model == model)
+
+    # the speakers the public test set holds out (seed 1234)
+    pinned = ["Ashley", "Craig", "Diego", "Dominus", "Julia", "Mark", "Olivia", "Priya"]
+    assert held_out(None, base) == held_out([flash], flash) == pinned
+    assert held_out([base, flash], base) == held_out([base, flash], flash) == pinned
