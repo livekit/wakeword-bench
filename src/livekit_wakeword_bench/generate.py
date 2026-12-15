@@ -63,10 +63,9 @@ class Generator:
         # the gateway rejects a speaker in a language it does not speak
         speaking = voices_for_language(voices, cfg.language)
         if not speaking:
-            hint = "" if cfg.tts.models else "; set `tts.models` to choose models yourself"
             raise ValueError(
                 f"no bundled TTS voice speaks language {cfg.language!r} (see `lkwb voices "
-                f"--language`){hint}"
+                "--language`)"
             )
         if len(speaking) < len(voices):
             logger.info(
