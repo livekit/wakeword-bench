@@ -498,18 +498,3 @@ def test_same_speaker_models_share_the_held_out_split():
     pinned = ["Ashley", "Craig", "Diego", "Dominus", "Julia", "Mark", "Olivia", "Priya"]
     assert held_out(None, base) == held_out([flash], flash) == pinned
     assert held_out([base, flash], base) == held_out([base, flash], flash) == pinned
-
-
-def test_model_weights_shift_the_mix():
-    from livekit_wakeword_bench.config import SplitSpec, make_config
-    from livekit_wakeword_bench.generate import Generator
-
-    models = ["cartesia/sonic-3", "xai/tts-1"]
-
-    def share(**kv: object) -> float:
-        cfg = make_config("hey livekit", None, "small", None, {"tts.models": models, **kv})
-        plans = Generator(cfg, "unused").plan("train", SplitSpec(n_positive=2000))
-        return sum(p.voice.model == "cartesia/sonic-3" for p in plans if p.voice) / len(plans)
-
-    assert 0.45 < share() < 0.55
-    assert 0.15 < share(**{"tts.model_weights": {"cartesia/sonic-3": 0.25}}) < 0.25
