@@ -4,7 +4,7 @@ Guide for coding agents that use this repo to build better wake word models.
 
 ## What this repo gives you
 
-- A **fixed benchmark** (`binhpham/wakeword-bench-hey-livekit` on the Hugging Face Hub, or any dataset you generate). The test voices, noise and rooms are never used for training.
+- A **fixed benchmark** (`livekit/wakeword-bench-hey-livekit` on the Hugging Face Hub, or any dataset you generate). The test voices, noise and rooms are never used for training.
 - **One number to maximize:** `score`, the recall at the lowest threshold whose false positives per hour (FPPH) are ≤ 0.5. Use `--score-fpph` to change the target.
 - **Per-slice diagnostics** that tell you what to fix: noise level, noise type, competing talker, reverb, codec, accent, provider, sentence form and adversarial phrase, each with 95% confidence intervals.
 - **A generator** that makes more data for exactly those slices.

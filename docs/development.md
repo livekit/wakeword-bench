@@ -47,7 +47,7 @@ To regenerate README figures from a local model:
 ```bash
 uv run lkwb bench hey_livekit.onnx
 uv run --group dev python scripts/readme_figures.py results/hey_livekit \
-    --dataset binhpham/wakeword-bench-hey-livekit --model hey_livekit.onnx
+    --dataset livekit/wakeword-bench-hey-livekit --model hey_livekit.onnx
 ```
 
 ## Releasing

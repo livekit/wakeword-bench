@@ -12,7 +12,7 @@ lkwb bench your_model.onnx --data out/hey_jarvis --limit 1000  # quick check
 lkwb bench your_model.onnx --data out/hey_jarvis               # full test set
 ```
 
-`.onnx` files must be livekit-wakeword v2 streaming models. The default dataset is the public [Hey LiveKit test set](https://huggingface.co/datasets/binhpham/wakeword-bench-hey-livekit). Use `--data PATH_OR_REPO` for a local dataset or another Hugging Face dataset. No LiveKit credentials are needed.
+`.onnx` files must be livekit-wakeword v2 streaming models. The default dataset is the public [Hey LiveKit test set](https://huggingface.co/datasets/livekit/wakeword-bench-hey-livekit). Use `--data PATH_OR_REPO` for a local dataset or another Hugging Face dataset. No LiveKit credentials are needed.
 
 `--limit` selects a fixed random subset (seed 0). Compare runs with the same dataset, split, filters and limit; use a full run before reporting results.
 

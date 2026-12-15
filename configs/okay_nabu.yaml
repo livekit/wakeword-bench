@@ -1,6 +1,6 @@
 # Full benchmark + training set for "okay nabu".
 #   lkwb generate -c configs/okay_nabu.yaml -o out/okay_nabu
-#   lkwb push out/okay_nabu binhpham/wakeword-bench-okay-nabu
+#   lkwb push out/okay_nabu livekit/wakeword-bench-okay-nabu
 name: okay_nabu
 wake_word: okay nabu
 pronunciations:

@@ -1,6 +1,6 @@
 # Full benchmark + training set for "alexa".
 #   lkwb generate -c configs/alexa.yaml -o out/alexa
-#   lkwb push out/alexa binhpham/wakeword-bench-alexa
+#   lkwb push out/alexa livekit/wakeword-bench-alexa
 name: alexa
 wake_word: alexa
 pronunciations: {}
