@@ -100,7 +100,11 @@ class Generator:
 
     def _pick_voice(self, rng: random.Random, voices: list[Voice]) -> Voice:
         models = sorted({v.model for v in voices})
-        m = rng.choice(models)
+        w = self.cfg.tts.model_weights
+        if w:  # unweighted plans keep drawing exactly as before (same clips, same TTS cache)
+            m = rng.choices(models, weights=[w.get(x, 1.0) for x in models])[0]
+        else:
+            m = rng.choice(models)
         return rng.choice([v for v in voices if v.model == m])
 
     def plan(self, split: str, spec: SplitSpec) -> list[Plan]:

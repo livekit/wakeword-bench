@@ -91,6 +91,7 @@ The ones you'll use most:
 | `augment.p_reverb`, `p_interferer`, `p_second_noise`, `p_eq`, `p_bandlimit`, `p_clip`, `p_codec` | how often each augmentation fires |
 | `hard_negatives`, `pronunciations`, `positive_texts`, `p_carrier` | phrases and pronunciation |
 | `tts.plan` / `tts.concurrency`, `tts.models`, `tts.test_voice_fraction`, `tts.speed` | TTS |
+| `tts.model_weights` | relative share of clips per model, e.g. `{"cartesia/sonic-3": 0.5}` (unlisted models weigh 1) |
 
 ## Code map
 

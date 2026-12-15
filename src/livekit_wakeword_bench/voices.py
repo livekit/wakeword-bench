@@ -73,6 +73,11 @@ MODEL_LANGUAGES: dict[str, frozenset[str]] = {
     "xai/tts-1": frozenset("en ar bn zh fr de hi id it ja ko pt ru es tr vi".split()),
     "rime/mistv3": frozenset("en es fr de hi".split()),
 }
+# Models that speak with another model's speakers (same voice ids, same languages). They are only
+# used when named in `tts.models`, and a speaker held out for testing is held out in both.
+SAME_SPEAKERS: dict[str, str] = {"inworld/inworld-tts-2-flash": "inworld/inworld-tts-2"}
+for _model, _base in SAME_SPEAKERS.items():
+    MODEL_LANGUAGES[_model] = MODEL_LANGUAGES[_base]
 # the same language under the codes different providers use
 _ALIASES = {"no": "nb", "nb": "no", "tl": "fil", "fil": "tl", "iw": "he", "he": "iw"}
 
@@ -98,6 +103,9 @@ def load_voices(path: str | Path | None = None, models: list[str] | None = None)
     else:
         text = Path(path).read_text(encoding="utf-8")
     data: dict[str, list[dict]] = json.loads(text)
+    for model, base in SAME_SPEAKERS.items():
+        if models and model in models and base in data:
+            data[model] = data[base]
     out: list[Voice] = []
     for model, voices in data.items():
         if models and model not in models:
@@ -126,15 +134,18 @@ def _h(s: str, seed: int) -> int:
 def split_voices(
     voices: list[Voice], test_fraction: float, seed: int = 0
 ) -> tuple[list[Voice], list[Voice]]:
-    """Deterministically partition voices into (train_voices, test_voices), per model."""
+    """Deterministically partition voices into (train_voices, test_voices), per model, by
+    speaker: models in `SAME_SPEAKERS` follow their base model's split."""
     train: list[Voice] = []
     test: list[Voice] = []
-    by_model: dict[str, list[Voice]] = {}
+    by_model: dict[str, dict[str, list[Voice]]] = {}  # base model -> speaker key -> voices
     for v in voices:
-        by_model.setdefault(v.model, []).append(v)
-    for vs in by_model.values():
-        ranked = sorted(vs, key=lambda v: _h(v.key, seed))
-        n_test = max(1, math.ceil(test_fraction * len(vs))) if len(vs) > 1 else 0
-        test.extend(ranked[:n_test])
-        train.extend(ranked[n_test:])
+        base = SAME_SPEAKERS.get(v.model, v.model)
+        by_model.setdefault(base, {}).setdefault(f"{base}:{v.id}", []).append(v)
+    for speakers in by_model.values():
+        ranked = sorted(speakers, key=lambda k: _h(k, seed))
+        n = len(ranked)
+        n_test = max(1, math.ceil(test_fraction * n)) if n > 1 else 0
+        for i, k in enumerate(ranked):
+            (test if i < n_test else train).extend(speakers[k])
     return train, test

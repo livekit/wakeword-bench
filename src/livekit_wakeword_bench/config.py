@@ -61,6 +61,8 @@ PLAN_CONCURRENCY = {"build": 5, "ship": 20, "scale": 50}
 
 class TTSSpec(BaseModel):
     models: list[str] = Field(default_factory=list)
+    # relative share of clips per model, e.g. {"cartesia/sonic-3": 0.5}; unlisted models weigh 1
+    model_weights: dict[str, float] = Field(default_factory=dict)
     plan: Literal["build", "ship", "scale", "enterprise"] = "build"
     # overrides plan (also env LKWB_TTS_CONCURRENCY); required for enterprise
     concurrency: int | None = None
