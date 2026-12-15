@@ -478,8 +478,13 @@ def test_voices_follow_the_language():
     assert {v.model for v in g.train_voices + g.test_voices} == everything
     g = generator("es", **{"tts.models": ["cartesia/sonic-3"]})  # explicit models win
     assert {v.model for v in g.train_voices + g.test_voices} == {"cartesia/sonic-3"}
+    # chosen models still keep only the speakers of the language (the gateway rejects the rest)
+    g = generator("en", **{"tts.models": ["rime/mistv3"]})
+    assert {v.id for v in g.train_voices + g.test_voices} == en
     with pytest.raises(ValueError, match="no bundled TTS voice speaks"):
         generator("tlh")
+    with pytest.raises(ValueError, match="no bundled TTS voice speaks"):
+        generator("ja", **{"tts.models": ["rime/mistv3"]})
 
 
 def test_same_speaker_models_share_the_held_out_split():
