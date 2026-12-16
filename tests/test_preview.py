@@ -1,0 +1,119 @@
+"""Preview clips and pronunciation readings (offline: TTS is faked)."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from livekit_wakeword_bench.config import make_config
+from livekit_wakeword_bench.phonemes import read_phrase
+from livekit_wakeword_bench.preview import preview_config
+from livekit_wakeword_bench.tts import Synthesizer, TTSRequest
+
+
+def test_read_phrase_says_where_each_reading_comes_from() -> None:
+    hey, livekit = read_phrase("Hey LiveKit!")
+    assert (hey.word, hey.source, hey.arpabet) == ("hey", "dictionary", "HH EY1")
+    assert livekit.source == "compound" and livekit.parts == ("live", "kit")
+    assert livekit.arpabet == "L AY1 V | K IH2 T"  # the reading render_phrase uses
+    assert "L IH1 V | K IH2 T" in livekit.alternatives  # "live" as in "live music"
+    assert livekit.ipa == "ˈlaɪvˌkɪt"
+
+    (given,) = read_phrase("livekit", {"LiveKit": "L IH1 V | K IH2 T"})
+    assert given.source == "given" and given.arpabet == "L IH1 V | K IH2 T"
+    assert given.alternatives == ("L AY1 V | K IH2 T",)
+
+    (read,) = read_phrase("read")
+    assert read.source == "dictionary" and read.alternatives  # red / reed
+    (zork,) = read_phrase("zork")
+    assert (zork.source, zork.arpabet, zork.ipa) == ("unknown", None, None)
+
+
+@pytest.fixture
+def fake_tts(monkeypatch: pytest.MonkeyPatch) -> list[TTSRequest]:
+    """Synthesizer.synthesize returns a short tone (None for xai) and records the requests."""
+    seen: list[TTSRequest] = []
+
+    async def synthesize(self: Synthesizer, req: TTSRequest, load: bool = True) -> Any:
+        seen.append(req)
+        await asyncio.sleep(0)
+        if req.provider == "xai":
+            return None
+        return np.full(2400, 0.1, dtype=np.float32)
+
+    monkeypatch.setattr(Synthesizer, "synthesize", synthesize)
+    return seen
+
+
+def test_preview_uses_the_training_voices_and_phonemes(
+    tmp_path: Path, fake_tts: list[TTSRequest]
+) -> None:
+    cfg = make_config("hey livekit", None, None, None, {"cache_dir": str(tmp_path / "cache")})
+    out = tmp_path / "preview"
+    out.mkdir()
+    (out / "03_xai_Old.wav").write_bytes(b"")  # earlier clips are replaced
+    (out / "mine.wav").write_bytes(b"")  # not a preview clip: kept
+    res = preview_config(cfg, out, n=8)
+
+    assert len(fake_tts) == 8
+    models = {r.model for r in fake_tts}
+    assert len(models) == 4 and all(sum(r.model == m for r in fake_tts) == 2 for m in models)
+    assert all(r.speed == 1.0 for r in fake_tts)
+    cartesia = next(r for r in fake_tts if r.provider == "cartesia")
+    assert "<<" in cartesia.text  # phoneme-steered, as `generate` sends it
+    rime = next(r for r in fake_tts if r.provider == "rime")
+    assert rime.extra == {"phonemize_between_brackets": True}
+
+    made = [c.path for c in res if c.path]
+    assert len(made) == 6 and {c.provider for c in res if not c.path} == {"xai"}
+    assert sorted(out.glob("*.wav")) == sorted([*made, out / "mine.wav"])
+    audio, sr = sf.read(made[0])
+    assert sr == cfg.tts.sample_rate and len(audio) == 2400
+    assert {c.text for c in res} <= set(cfg.positive_texts)
+
+
+def test_preview_in_plain_text(tmp_path: Path, fake_tts: list[TTSRequest]) -> None:
+    knobs = {
+        "language": "es",
+        "tts.phonemes": False,
+        "positive_texts": ["Hola, Laivkit"],  # what TTS should say
+        "cache_dir": str(tmp_path),
+    }
+    cfg = make_config("hola livekit", None, None, None, knobs)
+    res = preview_config(cfg, tmp_path / "p", n=3)
+    assert [r.text for r in fake_tts] == ["Hola, Laivkit"] * 3
+    assert all(r.extra == {} and r.language == "es" for r in fake_tts)
+    assert len({r.model for r in fake_tts}) == 3  # one each from three providers first
+    assert sum(c.path is not None for c in res) == 3 - sum(r.provider == "xai" for r in fake_tts)
+
+
+def test_preview_fails_when_every_request_fails(tmp_path: Path, fake_tts: list[TTSRequest]) -> None:
+    knobs = {"tts.models": ["xai/tts-1"], "cache_dir": str(tmp_path)}
+    cfg = make_config("hey livekit", None, None, None, knobs)
+    with pytest.raises(RuntimeError, match="every preview request failed"):
+        preview_config(cfg, tmp_path / "p", n=2)
+
+
+def test_generate_reports_progress(
+    tmp_path: Path, fake_tts: list[TTSRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+
+    from livekit_wakeword_bench.generate import Generator, Plan
+    from livekit_wakeword_bench.text import Utterance
+
+    module = importlib.import_module("livekit_wakeword_bench.generate")  # not the function
+    monkeypatch.setattr(module, "load_pools", lambda *a: None)  # no noise downloads
+    cfg = make_config("hey livekit", None, None, None, {"cache_dir": str(tmp_path)})
+    g = Generator(cfg, tmp_path / "out")
+    utt = Utterance(["Hey LiveKit"], 0, "isolated", "Hey LiveKit")
+    plans = [Plan(f"p{i}", "positive", utt, g.train_voices[i], 1.0) for i in range(3)]
+    plans.append(Plan("n0", "noise", None, None, 1.0))  # no TTS: not counted
+    calls: list[tuple[str, int, int]] = []
+    asyncio.run(g._synth_all(plans, progress=lambda *a: calls.append(a)))
+    assert calls == [("tts", i, 3) for i in range(4)]

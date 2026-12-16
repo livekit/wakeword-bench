@@ -13,6 +13,7 @@ from .dataset import DEFAULT_DATASET
 from .detectors import Detector, Prediction, SlidingWindowDetector, load_detector
 from .generate import generate
 from .loader import Sample, WakeWordData
+from .preview import PreviewClip, preview
 
 __all__ = [
     "__version__",
@@ -22,6 +23,7 @@ __all__ = [
     "BenchResult",
     "Detector",
     "Prediction",
+    "PreviewClip",
     "Sample",
     "SlidingWindowDetector",
     "WakeWordData",
@@ -32,5 +34,6 @@ __all__ = [
     "load_config",
     "load_detector",
     "make_config",
+    "preview",
     "run_detector",
 ]

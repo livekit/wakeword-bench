@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import logging
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,10 +39,51 @@ logger = logging.getLogger(__name__)
 
 TRAIN_LIKE = ("train", "validation")
 
+# progress(stage, done, total): "tts" while synthesizing, "mix <split>" while mixing
+Progress = Callable[[str, int, int], None]
+
 
 def _seed(*parts: Any) -> int:
     """Process-independent seed (built-in hash() of str is randomized per process)."""
     return int(hashlib.sha1(":".join(map(str, parts)).encode()).hexdigest()[:8], 16)
+
+
+def generation_voices(cfg: BenchConfig) -> list[Voice]:
+    """The voices `cfg` generates with: every voice that speaks its language (from the chosen
+    models, if any), and only those that take phonemes when key phrases are phoneme-steered.
+    Raises ValueError when there are none, or when the wake word cannot be phoneme-steered."""
+    voices = load_voices(models=cfg.tts.models or None)
+    # only voices that speak the phrase's language, from every model (or the chosen ones):
+    # the gateway rejects a speaker in a language it does not speak
+    speaking = voices_for_language(voices, cfg.language)
+    if not speaking:
+        raise ValueError(
+            f"no bundled TTS voice speaks language {cfg.language!r} (see `lkwb voices --language`)"
+        )
+    if len(speaking) < len(voices):
+        logger.info(
+            "language %r: %d voices from %s",
+            cfg.language,
+            len(speaking),
+            ", ".join(sorted({v.model for v in speaking})),
+        )
+    voices = speaking
+    if cfg.tts.phonemes:
+        dropped = sorted({v.model for v in voices if not supports_phonemes(v.model)})
+        if dropped:
+            logger.warning("skipping models without phoneme input: %s", dropped)
+        voices = [v for v in voices if supports_phonemes(v.model)]
+        bad = {w: e for w, p in cfg.pronunciations.items() if (e := validate_arpabet(p))}
+        if bad:
+            raise ValueError(f"invalid `pronunciations`: {bad} (see `lkwb pronounce`)")
+        if render_phrase(cfg.wake_word, "cartesia/sonic-3", cfg.pronunciations) is None:
+            raise ValueError(
+                f"no pronunciation for {cfg.wake_word!r}: add the unknown word(s) to "
+                "`pronunciations` (ARPAbet, e.g. livekit: 'L AY1 V | K IH2 T')"
+            )
+    if not voices:
+        raise ValueError("voice catalog is empty for the selected models")
+    return voices
 
 
 @dataclass
@@ -58,38 +100,7 @@ class Generator:
         self.cfg = cfg
         self.out = Path(out_dir)
         self.sr = cfg.sample_rate
-        voices = load_voices(models=cfg.tts.models or None)
-        # only voices that speak the phrase's language, from every model (or the chosen ones):
-        # the gateway rejects a speaker in a language it does not speak
-        speaking = voices_for_language(voices, cfg.language)
-        if not speaking:
-            raise ValueError(
-                f"no bundled TTS voice speaks language {cfg.language!r} (see `lkwb voices "
-                "--language`)"
-            )
-        if len(speaking) < len(voices):
-            logger.info(
-                "language %r: %d voices from %s",
-                cfg.language,
-                len(speaking),
-                ", ".join(sorted({v.model for v in speaking})),
-            )
-        voices = speaking
-        if cfg.tts.phonemes:
-            dropped = sorted({v.model for v in voices if not supports_phonemes(v.model)})
-            if dropped:
-                logger.warning("skipping models without phoneme input: %s", dropped)
-            voices = [v for v in voices if supports_phonemes(v.model)]
-            bad = {w: e for w, p in cfg.pronunciations.items() if (e := validate_arpabet(p))}
-            if bad:
-                raise ValueError(f"invalid `pronunciations`: {bad} (see `lkwb pronounce`)")
-            if render_phrase(cfg.wake_word, "cartesia/sonic-3", cfg.pronunciations) is None:
-                raise ValueError(
-                    f"no pronunciation for {cfg.wake_word!r}: add the unknown word(s) to "
-                    "`pronunciations` (ARPAbet, e.g. livekit: 'L AY1 V | K IH2 T')"
-                )
-        if not voices:
-            raise ValueError("voice catalog is empty for the selected models")
+        voices = generation_voices(cfg)
         self.train_voices, self.test_voices = split_voices(
             voices, cfg.tts.test_voice_fraction, cfg.seed
         )
@@ -184,7 +195,7 @@ class Generator:
             self.cfg.tts.retries,
         )
 
-    async def _synth_all(self, plans: list[Plan]) -> set[str]:
+    async def _synth_all(self, plans: list[Plan], progress: Progress | None = None) -> set[str]:
         """Synthesize every utterance of every plan into the on-disk cache, under ONE shared concurrency limit (all splits at once)."""
         failed: set[str] = set()
         tts_plans = [p for p in plans if p.utt is not None]
@@ -195,13 +206,21 @@ class Generator:
             "synthesizing %d utterances, %d concurrent TTS connections", len(tts_plans), conc
         )
         async with self._synth() as synth:
-            bar = tqdm(total=len(tts_plans), desc="tts", unit="utt")
+            total = len(tts_plans)
+            bar = tqdm(total=total, desc="tts", unit="utt", disable=progress is not None)
+            done = 0
+            if progress:
+                progress("tts", 0, total)
 
             async def one(p: Plan) -> None:
+                nonlocal done
                 ok = await asyncio.gather(*(synth.ensure(r) for r in self._requests(p)))
                 if not all(ok):
                     failed.add(p.id)
                 bar.update()
+                done += 1
+                if progress:
+                    progress("tts", done, total)
 
             await asyncio.gather(*(one(p) for p in tts_plans))
             bar.close()
@@ -345,7 +364,14 @@ class Generator:
             )
             i += 1
 
-    def run(self, splits: list[str] | None = None, overwrite: bool = False) -> dict[str, Any]:
+    def run(
+        self,
+        splits: list[str] | None = None,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> dict[str, Any]:
+        """Generate `splits` (default: all). `progress(stage, done, total)` is called as clips
+        are synthesized ("tts") and mixed ("mix <split>"); it replaces the tqdm bars."""
         self.out.mkdir(parents=True, exist_ok=True)
         todo = {k: v for k, v in self.cfg.splits.items() if not splits or k in splits}
         for split in todo:
@@ -357,14 +383,21 @@ class Generator:
         plans = {split: self.plan(split, spec) for split, spec in todo.items()}
         for split, ps in plans.items():
             logger.info("[%s] %d planned TTS/noise samples", split, len(ps))
-        failed = asyncio.run(self._synth_all([p for ps in plans.values() for p in ps]))
+        failed = asyncio.run(
+            self._synth_all([p for ps in plans.values() for p in ps], progress=progress)
+        )
 
         stats: dict[str, Any] = {}
         synth = self._synth()
         for split, spec in todo.items():
             writer = ShardWriter(self.out, split, self.sr)
             n_fail = 0
-            for p in tqdm(plans[split], desc=f"mix {split}", unit="clip"):
+            stage, total = f"mix {split}", len(plans[split])
+            for i, p in enumerate(
+                tqdm(plans[split], desc=stage, unit="clip", disable=progress is not None)
+            ):
+                if progress:
+                    progress(stage, i, total)
                 rng = np.random.default_rng(_seed(self.cfg.seed, p.id))
                 segs = None
                 if p.utt is not None:
@@ -374,9 +407,13 @@ class Generator:
                     segs = [synth.load(r) for r in self._requests(p)]
                 wav, meta = self._mix(p, segs, split, spec.augment, rng)
                 writer.add(wav, meta)
+            if progress:
+                progress(stage, total, total)
             rng = np.random.default_rng(_seed(self.cfg.seed, "real", split))
             for p, real in tqdm(
-                self._real_speech(split, spec.real_speech_minutes, rng), desc=f"real speech {split}"
+                self._real_speech(split, spec.real_speech_minutes, rng),
+                desc=f"real speech {split}",
+                disable=progress is not None,
             ):
                 prng = np.random.default_rng(_seed(self.cfg.seed, p.id))
                 wav, meta = self._mix(p, None, split, spec.augment, prng, real=real)
@@ -406,6 +443,7 @@ def generate(
     plan: str | None = None,
     splits: list[str] | None = None,
     overwrite: bool = False,
+    progress: Progress | None = None,
     **knobs: Any,
 ) -> dict[str, Any]:
     """Generate a dataset. Knobs are dotted config paths with "__" for ".":
@@ -420,4 +458,4 @@ def generate(
         cfg = config if not (wake_word or size or plan or kv) else cfg
     else:
         cfg = make_config(wake_word, config, size, plan, kv)
-    return Generator(cfg, out).run(splits=splits, overwrite=overwrite)
+    return Generator(cfg, out).run(splits=splits, overwrite=overwrite, progress=progress)

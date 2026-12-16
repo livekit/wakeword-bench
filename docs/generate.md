@@ -101,6 +101,18 @@ Inspect the provider inputs before generating:
 lkwb pronounce "ok zorblax" -c ok_zorblax.yaml
 ```
 
+Then listen before spending a whole dataset's credits. `lkwb preview` makes 8 clean clips with
+the voices, text and phonemes `generate` would use (2 voices per provider), prints how each word
+is pronounced (and which readings were guessed from sub-words, like live + kit), and replaces
+only earlier preview clips in the folder:
+
+```bash
+lkwb preview -c ok_zorblax.yaml -o out/preview
+```
+
+Brand names are where TTS goes wrong most, and a model trained on a wrong pronunciation misses
+the real wake word without any error. From Python: `preview("hey livekit", "out/preview")`.
+
 ## Understand the splits
 
 Each dataset includes wake words (label `1`) and negatives (label `0`): similar-sounding phrases, ordinary speech, recorded speech and noise.

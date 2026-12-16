@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from .text import _cmu, _split_unknown
 
@@ -311,3 +312,72 @@ def render_phrase(text: str, model: str, overrides: dict[str, str] | None = None
         else:
             out.append(tok)
     return "".join(out)
+
+
+@dataclass(frozen=True)
+class WordReading:
+    """How one word of a phrase will be pronounced, and where that came from."""
+
+    word: str
+    # ARPAbet with "|" between parts ("L AY1 V | K IH2 T"); None when there is none
+    arpabet: str | None
+    # given (an override), dictionary (CMUdict), compound (guessed from sub-words) or unknown
+    source: Literal["given", "dictionary", "compound", "unknown"]
+    parts: tuple[str, ...] = ()  # the sub-words of a compound: ("live", "kit")
+    alternatives: tuple[str, ...] = ()  # other readings, same format as `arpabet`
+
+    @property
+    def ipa(self) -> str | None:
+        """The reading in IPA ("ˈlaɪvkɪt"), for people who do not read ARPAbet."""
+        if not self.arpabet:
+            return None
+        return to_ipa(self.arpabet.replace("|", " ").split())
+
+
+_MAX_ALTERNATIVES = 4
+
+
+def _demote(phones: str) -> str:
+    """Secondary stress on a later part of a compound, as `word_parts` does."""
+    return " ".join(ph[:-1] + "2" if ph.endswith("1") else ph for ph in phones.split())
+
+
+def _readings(word: str, cmu: dict[str, list[str]]) -> tuple[list[str], tuple[str, ...]]:
+    """Every reading of `word` (best first) and the sub-words it was split into."""
+    if word in cmu:
+        return list(dict.fromkeys(cmu[word])), ()
+    parts = _split_unknown(word, cmu)
+    if len(parts) < 2 or not all(p in cmu for p in parts):
+        return [], ()
+    combos: list[str] = [""]
+    for i, p in enumerate(parts):
+        options = list(dict.fromkeys(cmu[p] if i == 0 else [_demote(x) for x in cmu[p]]))
+        combos = [f"{c} | {o}" if c else o for c in combos for o in options][:16]
+    return combos, tuple(parts)
+
+
+def read_phrase(text: str, overrides: dict[str, str] | None = None) -> list[WordReading]:
+    """How each word of `text` will be pronounced (`render_phrase` uses the first reading)."""
+    cmu = _cmu()
+    given = {k.lower(): v for k, v in (overrides or {}).items()}
+    out = []
+    for w in dict.fromkeys(m.lower() for m in re.findall(r"[A-Za-z']+", text)):
+        readings, parts = _readings(w, cmu)
+        if w in given:
+            chosen = given[w]
+            others = [
+                r
+                for r in readings
+                if r.replace("|", " ").split() != chosen.replace("|", " ").split()
+            ]
+            out.append(WordReading(w, chosen, "given", parts, tuple(others[:_MAX_ALTERNATIVES])))
+        elif readings:
+            source = "compound" if parts else "dictionary"
+            out.append(
+                WordReading(
+                    w, readings[0], source, parts, tuple(readings[1 : 1 + _MAX_ALTERNATIVES])
+                )
+            )
+        else:
+            out.append(WordReading(w, None, "unknown"))
+    return out
