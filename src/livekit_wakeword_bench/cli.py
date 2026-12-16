@@ -150,6 +150,44 @@ def pronounce(
         console.print(f"{prov:9s} {txt}")
 
 
+@app.command("preview", rich_help_panel="Generate data")
+def preview_cmd(
+    wake_word: str | None = typer.Argument(None, help='e.g. "hey jarvis" (or use --config)'),
+    out: Path = typer.Option(Path("out/preview"), "--out", "-o", help="Directory for the clips"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="YAML config"),
+    n: int = typer.Option(8, "-n", min=1, help="Number of clips"),
+    plan: str | None = typer.Option(None, help="LiveKit plan: build (5) / ship (20) / scale (50)"),
+    knobs: list[str] = typer.Option([], "--set", help="Override any config key: a.b.c=value"),
+) -> None:
+    """Make a few clean clips of the wake word to listen to before generating a dataset."""
+    _env()
+    _require_credentials()
+    from .config import make_config
+    from .phonemes import read_phrase
+    from .preview import preview_config
+
+    if not wake_word and not config:
+        console.print('[red]give a wake word ("hey jarvis") or --config[/]')
+        raise typer.Exit(2)
+    try:
+        cfg = make_config(wake_word, config, None, plan, knobs)
+        res = preview_config(cfg, out, n=n)
+    except (ValueError, KeyError, RuntimeError) as e:
+        console.print(f"[red]{e}[/]")
+        raise typer.Exit(1) from e
+    if cfg.tts.phonemes:
+        for r in read_phrase(cfg.wake_word, cfg.pronunciations):
+            note = (
+                f"  [yellow]guessed from {' + '.join(r.parts)}[/]" if r.source == "compound" else ""
+            )
+            console.print(f"  {r.word:<14} {r.arpabet or '?':<22} [dim]{r.ipa or ''}[/]{note}")
+    for c in res:
+        where = c.path.name if c.path else "[red]failed[/]"
+        console.print(f"  [dim]{c.provider:<9}[/] {c.voice:<28} {where}")
+    made = sum(c.path is not None for c in res)
+    console.print(f"[bold]{made} clips[/] in {out.resolve().as_uri()}")
+
+
 @app.command(rich_help_panel="Generate data")
 def generate(
     wake_word: str | None = typer.Argument(None, help='e.g. "hey jarvis" (or use --config)'),
@@ -501,6 +539,7 @@ _ORDER = [
     "figures",
     "media",
     "generate",
+    "preview",
     "init",
     "pronounce",
     "knobs",

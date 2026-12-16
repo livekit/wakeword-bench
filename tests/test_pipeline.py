@@ -100,7 +100,11 @@ def test_loader(ds_dir: Path) -> None:
 
 def test_bench(ds_dir: Path, tmp_path: Path) -> None:
     data = WakeWordData(ds_dir, "test")
-    res = evaluate(run_detector(tone_detector(), data, progress=False), data, "tone")
+    seen: list[tuple[int, int]] = []
+    res = evaluate(
+        run_detector(tone_detector(), data, progress=lambda *a: seen.append(a)), data, "tone"
+    )
+    assert seen[-1] == (len(data), len(data)) and len(seen) == len(data)
     s = res.summary()
     a = s["at_threshold"]
     assert a["recall"] == 1.0
@@ -287,7 +291,11 @@ def test_media_negatives(ds_dir: Path, tmp_path: Path) -> None:
         )
     w.flush()
     data = WakeWordData(ds_dir, "test")
-    res = evaluate(run_detector(tone_detector(), data, progress=False), data, "tone")
+    seen: list[tuple[int, int]] = []
+    res = evaluate(
+        run_detector(tone_detector(), data, progress=lambda *a: seen.append(a)), data, "tone"
+    )
+    assert seen[-1] == (len(data), len(data)) and len(seen) == len(data)
     score_before = res.summary()["score"]
     add_media(res, tone_detector(), data, media, progress=False)
     s = res.summary()

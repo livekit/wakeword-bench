@@ -100,7 +100,8 @@ The ones you'll use most:
 |---|---|
 | `generate.py` | plan → TTS → mix → parquet |
 | `augment.py` | augmentation chain |
-| `phonemes.py` | phoneme rendering per provider |
+| `phonemes.py` | phoneme rendering per provider, `read_phrase` (where each reading comes from), `respell` ("SAN-uh" -> ARPAbet) |
+| `preview.py` | a few clean clips to listen to before generating |
 | `text.py` | phrases and adversarial generation |
 | `sources.py` | Hugging Face noise / RIR / speech corpora |
 | `loader.py` | `WakeWordData` |

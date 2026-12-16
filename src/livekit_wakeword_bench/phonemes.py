@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from .text import _cmu, _split_unknown
 
@@ -311,3 +312,145 @@ def render_phrase(text: str, model: str, overrides: dict[str, str] | None = None
         else:
             out.append(tok)
     return "".join(out)
+
+
+@dataclass(frozen=True)
+class WordReading:
+    """How one word of a phrase will be pronounced, and where that came from."""
+
+    word: str
+    # ARPAbet with "|" between parts ("L AY1 V | K IH2 T"); None when there is none
+    arpabet: str | None
+    # given (an override), dictionary (CMUdict), compound (guessed from sub-words) or unknown
+    source: Literal["given", "dictionary", "compound", "unknown"]
+    parts: tuple[str, ...] = ()  # the sub-words of a compound: ("live", "kit")
+    alternatives: tuple[str, ...] = ()  # other readings, same format as `arpabet`
+
+    @property
+    def ipa(self) -> str | None:
+        """The reading in IPA ("ˈlaɪvkɪt"), for people who do not read ARPAbet."""
+        if not self.arpabet:
+            return None
+        return to_ipa(self.arpabet.replace("|", " ").split())
+
+
+_MAX_ALTERNATIVES = 4
+
+
+def _demote(phones: str) -> str:
+    """Secondary stress on a later part of a compound, as `word_parts` does."""
+    return " ".join(ph[:-1] + "2" if ph.endswith("1") else ph for ph in phones.split())
+
+
+def _readings(word: str, cmu: dict[str, list[str]]) -> tuple[list[str], tuple[str, ...]]:
+    """Every reading of `word` (best first) and the sub-words it was split into."""
+    if word in cmu:
+        return list(dict.fromkeys(cmu[word])), ()
+    parts = _split_unknown(word, cmu)
+    if len(parts) < 2 or not all(p in cmu for p in parts):
+        return [], ()
+    combos: list[str] = [""]
+    for i, p in enumerate(parts):
+        options = list(dict.fromkeys(cmu[p] if i == 0 else [_demote(x) for x in cmu[p]]))
+        combos = [f"{c} | {o}" if c else o for c in combos for o in options][:16]
+    return combos, tuple(parts)
+
+
+def read_phrase(text: str, overrides: dict[str, str] | None = None) -> list[WordReading]:
+    """How each word of `text` will be pronounced (`render_phrase` uses the first reading)."""
+    cmu = _cmu()
+    given = {k.lower(): v for k, v in (overrides or {}).items()}
+    out = []
+    for w in dict.fromkeys(m.lower() for m in re.findall(r"[A-Za-z']+", text)):
+        readings, parts = _readings(w, cmu)
+        if w in given:
+            chosen = given[w]
+            others = [
+                r
+                for r in readings
+                if r.replace("|", " ").split() != chosen.replace("|", " ").split()
+            ]
+            out.append(WordReading(w, chosen, "given", parts, tuple(others[:_MAX_ALTERNATIVES])))
+        elif readings:
+            source = "compound" if parts else "dictionary"
+            out.append(
+                WordReading(
+                    w, readings[0], source, parts, tuple(readings[1 : 1 + _MAX_ALTERNATIVES])
+                )
+            )
+        else:
+            out.append(WordReading(w, None, "unknown"))
+    return out
+
+
+# Pronunciation respelling (as dictionaries and Wikipedia write it): "SAN-uh", "an-THROP-ik".
+# Longest match first; a vowel letter alone is the short vowel ("a" in "cat").
+_RESPELL_VOWELS = {
+    "eye": "AY", "igh": "AY", "air": "EH R", "eer": "IH R",
+    "ay": "EY", "ai": "EY", "ey": "EY", "ee": "IY", "ea": "IY", "oo": "UW", "ew": "UW", "oh": "OW",
+    "oa": "OW", "ow": "AW", "ou": "AW", "oi": "OY", "oy": "OY", "aw": "AO", "au": "AO",
+    "ah": "AA", "uh": "AH", "uu": "UH", "eh": "EH", "ih": "IH", "er": "ER", "ur": "ER", "ir": "ER",
+    "ar": "AA R", "or": "AO R",
+    "a": "AE", "e": "EH", "i": "IH", "o": "AA", "u": "AH",
+}  # fmt: skip
+_RESPELL_CONSONANTS = {
+    "ch": "CH", "sh": "SH", "th": "TH", "dh": "DH", "zh": "ZH", "ng": "NG", "ck": "K",
+    "ph": "F", "wh": "W", "qu": "K W", "x": "K S", "c": "K", "j": "JH", "h": "HH", "y": "Y",
+    **{c: c.upper() for c in "bdfgklmnprstvwz"},
+}  # fmt: skip
+_LONG = {"a": "EY", "e": "IY", "i": "AY", "o": "OW", "u": "UW", "y": "AY"}  # before a silent e
+
+
+def _respell_syllable(syl: str) -> list[str] | None:
+    """Phones of one syllable, the vowel marked "?" (for its stress); None unless it is letters
+    with exactly one vowel sound."""
+    s = syl.lower().replace("qu", "kw")
+    s = re.sub(r"([bcdfgklmnprstvz])\1", r"\1", s)  # "JEFF", "BELL-uh": one sound
+    long = None
+    if m := re.fullmatch(r"([^aeiouy]*)([aeiouy])([^aeiouyw])e", s):  # "lyve", "kite"
+        s, long = m.group(1) + m.group(2) + m.group(3), m.group(2)
+    elif re.fullmatch(r"[^aeiouy]+ye", s):  # "dye", "LYE-ter"
+        s = s[:-1]
+    out: list[str] = []
+    i = 0
+    while i < len(s):
+        if s[i] == "y" and s[i + 1 : i + 2] not in tuple("aeiou"):  # a vowel: "lyv", "my"
+            out.append(_LONG["y"] + "?")
+            i += 1
+            continue
+        for table, n in ((_RESPELL_VOWELS, 3), (_RESPELL_VOWELS, 2), (_RESPELL_CONSONANTS, 2),
+                         (_RESPELL_VOWELS, 1), (_RESPELL_CONSONANTS, 1)):  # fmt: skip
+            chunk = s[i : i + n]
+            if len(chunk) == n and chunk in table:
+                vowel = table is _RESPELL_VOWELS
+                phones = _LONG[chunk] if vowel and chunk == long else table[chunk]
+                out += [p + "?" if vowel and p in VOWELS else p for p in phones.split()]
+                i += n
+                break
+        else:
+            return None
+    return out if sum(p.endswith("?") for p in out) == 1 else None
+
+
+def respell(text: str) -> str | None:
+    """ARPAbet for a pronunciation respelling: syllables split by "-" or spaces, each with one
+    vowel sound, the stressed one in CAPS (else the first): "SAN-tuh" -> "S AE1 N T AH0"; "uu"
+    is the vowel of "book". None when it cannot be read (e.g. "santa": two vowels, one syllable)."""
+    syllables = [s for s in re.split(r"[-\s]+", text.strip()) if s]
+    if not syllables or not all(re.fullmatch(r"[A-Za-z]+", s) for s in syllables):
+        return None
+    caps = [i for i, s in enumerate(syllables) if s.isupper() and len(syllables) > 1]
+    stressed = caps[0] if caps else 0
+    phones: list[str] = []
+    for i, syl in enumerate(syllables):
+        part = _respell_syllable(syl)
+        if part is None:
+            return None
+        mark = "1" if i == stressed else "0"
+        part = [p[:-1] + mark if p.endswith("?") else p for p in part]
+        if (
+            phones and part[0] == phones[-1] and part[0].rstrip("012") not in VOWELS
+        ):  # "san-nuh": one N
+            part = part[1:]
+        phones += part
+    return " ".join(phones)
