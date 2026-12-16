@@ -381,3 +381,73 @@ def read_phrase(text: str, overrides: dict[str, str] | None = None) -> list[Word
         else:
             out.append(WordReading(w, None, "unknown"))
     return out
+
+
+# Pronunciation respelling (as dictionaries and Wikipedia write it): "SAN-uh", "an-THROP-ik".
+# Longest match first; a vowel letter alone is the short vowel ("a" in "cat").
+_RESPELL_VOWELS = {
+    "eye": "AY", "igh": "AY", "air": "EH R", "eer": "IH R",
+    "ay": "EY", "ai": "EY", "ey": "EY", "ee": "IY", "ea": "IY", "oo": "UW", "ew": "UW", "oh": "OW",
+    "oa": "OW", "ow": "AW", "ou": "AW", "oi": "OY", "oy": "OY", "aw": "AO", "au": "AO",
+    "ah": "AA", "uh": "AH", "eh": "EH", "ih": "IH", "er": "ER", "ur": "ER", "ir": "ER",
+    "ar": "AA R", "or": "AO R",
+    "a": "AE", "e": "EH", "i": "IH", "o": "AA", "u": "AH",
+}  # fmt: skip
+_RESPELL_CONSONANTS = {
+    "ch": "CH", "sh": "SH", "th": "TH", "dh": "DH", "zh": "ZH", "ng": "NG", "ck": "K",
+    "ph": "F", "wh": "W", "qu": "K W", "x": "K S", "c": "K", "j": "JH", "h": "HH", "y": "Y",
+    **{c: c.upper() for c in "bdfgklmnprstvwz"},
+}  # fmt: skip
+_LONG = {"a": "EY", "e": "IY", "i": "AY", "o": "OW", "u": "UW", "y": "AY"}  # before a silent e
+
+
+def _respell_syllable(syl: str) -> list[str] | None:
+    s = syl.lower()
+    long = None
+    # "lyve", "kite": a single vowel, a consonant, a silent e -> the long vowel
+    m = re.fullmatch(r"([^aeiouy]*)([aeiouy])([^aeiouy]+)e", s)
+    if m and len(m.group(3)) == 1:
+        s, long = m.group(1) + m.group(2) + m.group(3), m.group(2)
+    out: list[str] = []
+    i = 0
+    while i < len(s):
+        if s[i] == "y" and s[i + 1 : i + 2] not in tuple("aeiou"):  # a vowel: "lyv", "my"
+            out.append(_LONG["y"] + "?")
+            i += 1
+            continue
+        for table, n in ((_RESPELL_VOWELS, 3), (_RESPELL_VOWELS, 2), (_RESPELL_CONSONANTS, 2),
+                         (_RESPELL_VOWELS, 1), (_RESPELL_CONSONANTS, 1)):  # fmt: skip
+            chunk = s[i : i + n]
+            if len(chunk) == n and chunk in table:
+                if long and n == 1 and table is _RESPELL_VOWELS and chunk == long:
+                    phones, long = _LONG[chunk], None
+                else:
+                    phones = table[chunk]
+                vowel = table is _RESPELL_VOWELS
+                out += [p + "?" if vowel and p in VOWELS else p for p in phones.split()]
+                i += n
+                break
+        else:
+            return None
+    return out
+
+
+def respell(text: str) -> str | None:
+    """ARPAbet for a pronunciation respelling: syllables split by "-" or spaces, the stressed
+    one in CAPS (else the first): "SAN-uh" -> "S AE1 N AH0". None when it cannot be read."""
+    syllables = [s for s in re.split(r"[-\s]+", text.strip()) if s]
+    if not syllables or not all(re.fullmatch(r"[A-Za-z]+", s) for s in syllables):
+        return None
+    caps = [i for i, s in enumerate(syllables) if s.isupper() and len(syllables) > 1]
+    stressed = caps[0] if caps else 0
+    phones: list[str] = []
+    for i, syl in enumerate(syllables):
+        part = _respell_syllable(syl)
+        if part is None or not any(p.endswith("?") for p in part):
+            return None  # every syllable needs a vowel
+        mark = "1" if i == stressed else "0"
+        part = [p[:-1] + mark if p.endswith("?") else p for p in part]
+        if phones and part[0] == phones[-1]:  # "san-nuh": one N
+            part = part[1:]
+        phones += part
+    return " ".join(phones)

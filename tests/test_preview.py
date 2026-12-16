@@ -117,3 +117,15 @@ def test_generate_reports_progress(
     calls: list[tuple[str, int, int]] = []
     asyncio.run(g._synth_all(plans, progress=lambda *a: calls.append(a)))
     assert calls == [("tts", i, 3) for i in range(4)]
+
+
+def test_respell() -> None:
+    from livekit_wakeword_bench.phonemes import respell
+
+    assert respell("SAN-uh") == respell("san nuh") == "S AE1 N AH0"  # one N between syllables
+    assert respell("LYVE-kit") == "L AY1 V K IH0 T"  # silent e: the long vowel
+    assert respell("an-THROP-ik") == "AE0 N TH R AA1 P IH0 K"  # CAPS: the stressed syllable
+    assert respell("HEY") == "HH EY1" and respell("yes") == "Y EH1 S"
+    assert respell("oh-KAY") == "OW0 K EY1" and respell("JAR-vis") == "JH AA1 R V IH0 S"
+    for bad in ("", "b-b", "sant4", "san_tuh"):
+        assert respell(bad) is None
