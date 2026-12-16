@@ -410,6 +410,8 @@ class Generator:
             if progress:
                 progress(stage, total, total)
             rng = np.random.default_rng(_seed(self.cfg.seed, "real", split))
+            if progress and spec.real_speech_minutes:
+                progress(f"real speech {split}", 0, 0)  # no count: a spinner
             for p, real in tqdm(
                 self._real_speech(split, spec.real_speech_minutes, rng),
                 desc=f"real speech {split}",

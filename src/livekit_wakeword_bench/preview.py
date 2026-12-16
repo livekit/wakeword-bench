@@ -59,20 +59,27 @@ def preview_config(
     cfg: BenchConfig, out: str | Path, n: int = 8, per_model: int = 2
 ) -> list[PreviewClip]:
     """Synthesize `n` clean positives with the voices training would use (`per_model` from each
-    model) into `out` as `NN_<provider>_<voice>.wav`, replacing earlier preview clips (and no
-    other file). Raises ValueError when no voice speaks the phrase and RuntimeError when every
+    model) into `out` as `NN_<provider>_<voice>.wav`, replacing the clips of the previous preview
+    into `out` (listed in `out/.preview`; no other file). Raises ValueError when no voice speaks
+    the phrase or a text has no pronunciation (as `generate` would), RuntimeError when every
     request failed."""
+    if n < 1:
+        raise ValueError("n must be at least 1")
     out = Path(out)
     voices = split_voices(generation_voices(cfg), cfg.tts.test_voice_fraction, cfg.seed)[0]
     picked = _pick(voices, n, per_model, cfg.seed)
     texts = cfg.positive_texts or [cfg.wake_word]
     phonemes = cfg.tts.phonemes
+    lo, hi = cfg.tts.speed
+    speed = 1.0 if lo <= 1.0 <= hi else (lo + hi) / 2  # a speed generation also uses
 
     def request(i: int, v: Voice) -> tuple[str, TTSRequest]:
         text = texts[i % len(texts)]
         said = render_phrase(text, v.model, cfg.pronunciations) if phonemes else text
+        if said is None:  # generate refuses these too: never preview plain text instead
+            raise ValueError(f"no pronunciation for {text!r}: add the words to `pronunciations`")
         extra = provider_options(v.model) if phonemes else {}
-        return text, TTSRequest(v.model, v.id, said or text, 1.0, cfg.language, extra=extra)
+        return text, TTSRequest(v.model, v.id, said, speed, cfg.language, extra=extra)
 
     reqs = [request(i, v) for i, v in enumerate(picked)]
 
@@ -83,19 +90,25 @@ def preview_config(
             return await asyncio.gather(*(s.synthesize(r) for _, r in reqs))
 
     audio = asyncio.run(run())
-    out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("[0-9][0-9]_*.wav"):  # earlier preview clips only
-        old.unlink()
     clips = []
     for i, (v, (text, _), a) in enumerate(zip(picked, reqs, audio, strict=True)):
         path = None if a is None else out / f"{i + 1:02d}_{v.provider}_{_slug(v.name)}.wav"
-        if path is not None:
-            sf.write(path, a, cfg.tts.sample_rate)
         clips.append(PreviewClip(path, v.model, v.name, text))
-    if clips and all(c.path is None for c in clips):
+    if clips and all(c.path is None for c in clips):  # the previous preview stays
         raise RuntimeError(
             "every preview request failed: " + ", ".join(f"{c.model} {c.voice}" for c in clips)
         )
+    out.mkdir(parents=True, exist_ok=True)
+    listing = out / ".preview"
+    names = {c.path.name for c in clips if c.path}
+    if listing.exists():  # the previous preview's clips, and only those
+        for name in listing.read_text().split():
+            if name not in names and Path(name).name == name:
+                (out / name).unlink(missing_ok=True)
+    for c, a in zip(clips, audio, strict=True):
+        if c.path is not None:
+            sf.write(c.path, a, cfg.tts.sample_rate)
+    listing.write_text("".join(f"{name}\n" for name in sorted(names)))
     return clips
 
 

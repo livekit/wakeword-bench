@@ -56,8 +56,10 @@ def test_preview_uses_the_training_voices_and_phonemes(
     cfg = make_config("hey livekit", None, None, None, {"cache_dir": str(tmp_path / "cache")})
     out = tmp_path / "preview"
     out.mkdir()
-    (out / "03_xai_Old.wav").write_bytes(b"")  # earlier clips are replaced
-    (out / "mine.wav").write_bytes(b"")  # not a preview clip: kept
+    (out / "03_xai_Old.wav").write_bytes(b"")  # not listed by an earlier preview: kept
+    (out / "mine.wav").write_bytes(b"")
+    old = preview_config(cfg, out, n=3)  # this preview's clips are replaced by the next one
+    fake_tts.clear()
     res = preview_config(cfg, out, n=8)
 
     assert len(fake_tts) == 8
@@ -71,7 +73,9 @@ def test_preview_uses_the_training_voices_and_phonemes(
 
     made = [c.path for c in res if c.path]
     assert len(made) == 6 and {c.provider for c in res if not c.path} == {"xai"}
-    assert sorted(out.glob("*.wav")) == sorted([*made, out / "mine.wav"])
+    kept = [out / "mine.wav", out / "03_xai_Old.wav"]
+    assert sorted(out.glob("*.wav")) == sorted([*made, *kept])
+    assert all(c.path is None or c.path in made or not c.path.exists() for c in old)
     audio, sr = sf.read(made[0])
     assert sr == cfg.tts.sample_rate and len(audio) == 2400
     assert {c.text for c in res} <= set(cfg.positive_texts)
@@ -127,5 +131,18 @@ def test_respell() -> None:
     assert respell("an-THROP-ik") == "AE0 N TH R AA1 P IH0 K"  # CAPS: the stressed syllable
     assert respell("HEY") == "HH EY1" and respell("yes") == "Y EH1 S"
     assert respell("oh-KAY") == "OW0 K EY1" and respell("JAR-vis") == "JH AA1 R V IH0 S"
-    for bad in ("", "b-b", "sant4", "san_tuh"):
+    assert respell("JEFF") == "JH EH1 F" and respell("BELL-uh") == "B EH1 L AH0"  # one sound
+    assert respell("uh-uh-uh") == "AH1 AH0 AH0"  # vowels are never merged across syllables
+    assert respell("BUUK") == "B UH1 K" and respell("dye") == "D AY1"
+    assert respell("LYE-ter") == "L AY1 T ER0" and respell("quite") == "K W AY1 T"
+    for bad in ("", "b-b", "sant4", "san_tuh", "santa"):  # "santa": two vowels, one syllable
         assert respell(bad) is None
+
+
+def test_preview_refuses_text_generate_would(tmp_path: Path, fake_tts: list[TTSRequest]) -> None:
+    kv = {"cache_dir": str(tmp_path), "positive_texts": ["hey santa", "hey santa zorbly"]}
+    cfg = make_config("hey santa", None, None, None, kv)
+    with pytest.raises(ValueError, match="zorbly"):  # never previewed as plain text instead
+        preview_config(cfg, tmp_path / "p", n=8)
+    with pytest.raises(ValueError, match="at least 1"):
+        preview_config(cfg, tmp_path / "p", n=0)
