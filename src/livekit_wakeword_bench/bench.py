@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -106,15 +106,22 @@ def run_detector(
     data: WakeWordData,
     source: str | None = None,
     workers: int = 1,
-    progress: bool = True,
+    progress: bool | Callable[[int, int], None] = True,
 ) -> list[SampleResult]:
-    """Run the detector on every clip."""
+    """Run the detector on every clip. `progress`: a tqdm bar, or `progress(done, total)` clips."""
     from tqdm import tqdm
 
     n = len(data)
+    report = progress if callable(progress) else None
+    bar = progress is True
     if workers <= 1:
         det = load_detector(spec) if isinstance(spec, str) else spec
-        return [_run(det, s) for s in tqdm(data, total=n, disable=not progress, desc="bench")]
+        out = []
+        for i, s in enumerate(tqdm(data, total=n, disable=not bar, desc="bench")):
+            out.append(_run(det, s))
+            if report:
+                report(i + 1, n)
+        return out
     if not isinstance(spec, str) or source is None:
         raise ValueError("workers>1 needs a detector spec string and a dataset source")
     ids = list(range(n))
@@ -129,9 +136,11 @@ def run_detector(
         workers, initializer=_worker_init, initargs=(spec, source, data.split)
     ) as ex:
         for res in tqdm(
-            ex.map(_worker_run, batches), total=len(batches), disable=not progress, desc="bench"
+            ex.map(_worker_run, batches), total=len(batches), disable=not bar, desc="bench"
         ):
             out.extend(res)
+            if report:
+                report(len(out), n)
     return out
 
 
@@ -575,6 +584,7 @@ def benchmark(
     workers: int = 1,
     limit: int | None = None,
     media: str | Path | None = None,
+    progress: bool | Callable[[str, int, int], None] = True,
     **filters: Any,
 ) -> BenchResult:
     """Benchmark a model on a dataset (local dir or HF repo id, default: the public set).
@@ -586,6 +596,7 @@ def benchmark(
 
     `media`: a long-form negatives set (`lkwb media`): also report false alarms per hour on it
     (`summary()["media"]`). Clips whose transcript says the wake word are left out.
+    `progress`: tqdm bars, or `progress(stage, done, total)` clips ("test", then "media").
     """
     data = WakeWordData(dataset, split=split)
     if filters:
@@ -597,10 +608,16 @@ def benchmark(
     if workers <= 1:
         detector = load_detector(model)
         det_name = detector.name
-    res = run_detector(detector, data, source=str(dataset), workers=workers)
+
+    def stage(name: str) -> bool | Callable[[int, int], None]:
+        if not callable(progress):
+            return progress
+        return lambda done, total: progress(name, done, total)
+
+    res = run_detector(detector, data, source=str(dataset), workers=workers, progress=stage(split))
     out = evaluate(res, data, det_name, cfg)
     if media is not None:
-        add_media(out, detector, data, media, workers=workers)
+        add_media(out, detector, data, media, workers=workers, progress=stage("media"))
     return out
 
 
@@ -610,7 +627,7 @@ def add_media(
     data: WakeWordData,
     media: str | Path,
     workers: int = 1,
-    progress: bool = True,
+    progress: bool | Callable[[int, int], None] = True,
 ) -> BenchResult:
     """Run `detector` on a media negatives set and add its clips to `res` (see `benchmark`)."""
     words = sorted({str(w) for w in data.metadata().wake_word if w})
